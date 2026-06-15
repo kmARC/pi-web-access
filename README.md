@@ -291,6 +291,31 @@ All config lives in `~/.pi/web-search.json`. Every field is optional.
 
 `EXA_API_KEY`, `GEMINI_API_KEY`, and `PERPLEXITY_API_KEY` env vars take precedence over config file values. `provider` sets the default search provider: `"exa"`, `"perplexity"`, or `"gemini"`. This is also updated automatically when you change the provider in the curator UI. `workflow` sets the default curator mode: `"summary-review"` (default, opens curator with auto-generated summary draft) or `"none"` (raw results, no curator). Overridden per-call via the `workflow` parameter on `web_search`, or toggled at runtime with `/curator`. `chromeProfile` overrides the Chromium profile directory used for Gemini Web cookie lookup. `allowBrowserCookies` enables Chromium cookie extraction for Gemini Web; it defaults to `false` to avoid surprise macOS Keychain prompts. You can also set `PI_ALLOW_BROWSER_COOKIES=1`. `searchModel` overrides the Gemini API model used by `web_search` without changing URL, YouTube, or video extraction defaults. `summaryModel` sets the default model used for generating summary drafts in the curator UI (e.g. `"anthropic/claude-haiku-4-5"` or `"openai-codex/gpt-5.3-codex-spark"`). Only models available in your model registry are eligible; if the configured model is unavailable, the default falls back to the built-in preference list. `curatorTimeoutSeconds` controls the initial curator idle timeout (default `20`, max `600`); users can still adjust the timer in the curator UI.
 
+### Remote / SSH-tunneled browser
+
+By default the curator opens via the local `open`/`start`/`xdg-open` and binds its
+server to `127.0.0.1`. When pi runs on a remote host (e.g. over SSH) and your
+browser lives on another machine, three opt-in env vars let the curator reach it.
+All default off — unset, behavior is unchanged.
+
+| Env var | Effect |
+| --- | --- |
+| `PI_WEB_BROWSER_CMD` | Command template used to open URLs instead of `xdg-open`/`open`/`start`. A literal `{url}` placeholder is substituted (otherwise the URL is appended). The template is tokenized honoring single/double quotes and run directly with no intermediate shell. Example: `ssh reverse-ssh "xdg-open {url}"`. |
+| `PI_WEB_BROWSER_HOST` | Replacement host for loopback URLs. `localhost`/`127.0.0.1` in curator URLs are rewritten to this value so a remote browser can reach back. Defaults to the machine's hostname. |
+| `PI_WEB_CURATOR_BIND` | Address the curator HTTP server binds to. Set to `0.0.0.0` to accept connections from another host. Defaults to `127.0.0.1`. |
+
+Example (browser on a desktop that can reach this host directly as `socbn515`):
+
+```bash
+export PI_WEB_CURATOR_BIND=0.0.0.0
+export PI_WEB_BROWSER_HOST=socbn515
+export PI_WEB_BROWSER_CMD='ssh reverse-ssh "xdg-open {url}"'
+```
+
+> **Security:** `PI_WEB_CURATOR_BIND=0.0.0.0` exposes the curator (guarded only by a
+> per-session token) to any host that can reach that port. Prefer a fixed SSH
+> port-forward on untrusted networks.
+
 ### Shortcuts
 
 Both shortcuts are configurable via `~/.pi/web-search.json`:

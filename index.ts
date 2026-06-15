@@ -30,7 +30,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { platform, homedir } from "node:os";
+import { platform, homedir, hostname } from "node:os";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { isPerplexityAvailable } from "./perplexity.js";
@@ -294,7 +294,57 @@ function closeCurator(): void {
 	}
 }
 
+// Split a command template into argv, honoring single/double quotes, then
+// substitute the {url} placeholder inside each token. No shell is involved.
+function tokenizeBrowserCmd(template: string, url: string): string[] {
+	const tokens: string[] = [];
+	let cur = "";
+	let quote: '"' | "'" | null = null;
+	let has = false;
+	for (let i = 0; i < template.length; i++) {
+		const ch = template[i];
+		if (quote) {
+			if (ch === quote) quote = null;
+			else cur += ch;
+		} else if (ch === '"' || ch === "'") {
+			quote = ch;
+			has = true;
+		} else if (ch === " " || ch === "\t") {
+			if (has) { tokens.push(cur); cur = ""; has = false; }
+		} else {
+			cur += ch;
+			has = true;
+		}
+	}
+	if (has) tokens.push(cur);
+	return tokens.map((t) =>
+		t.includes("{url}") ? t.replace(/\{url\}/g, url) : t,
+	);
+}
+
 async function openInBrowser(pi: ExtensionAPI, url: string): Promise<void> {
+	// Optionally rewrite loopback hosts so a browser on another machine (e.g. via
+	// an SSH tunnel) can reach this server. PI_WEB_BROWSER_HOST overrides the
+	// replacement host; defaults to this machine's hostname.
+	const host = process.env.PI_WEB_BROWSER_HOST || hostname();
+	if (host && host !== "localhost") {
+		url = url.replace(/\/\/(localhost|127\.0\.0\.1)(?=[:\/?#]|$)/, `//${host}`);
+	}
+	// Custom override: e.g. PI_WEB_BROWSER_CMD='ssh reverse-ssh "xdg-open {url}"'.
+	// The template is tokenized (respecting quotes) and {url} is substituted into
+	// the matching token; argv is passed directly with no intermediate shell.
+	const custom = process.env.PI_WEB_BROWSER_CMD;
+	if (custom && custom.trim()) {
+		let argv = tokenizeBrowserCmd(custom, url);
+		if (!custom.includes("{url}")) argv = [...argv, url];
+		if (argv.length === 0) throw new Error("PI_WEB_BROWSER_CMD is empty");
+		const [bin, ...rest] = argv;
+		const result = await pi.exec(bin, rest);
+		if (result.code !== 0) {
+			throw new Error(result.stderr || `Failed to open browser (exit code ${result.code})`);
+		}
+		return;
+	}
 	const plat = platform();
 	const result = plat === "darwin"
 		? await pi.exec("open", [url])

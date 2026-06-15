@@ -560,14 +560,17 @@ export function startCuratorServer(
 		};
 
 		server.once("error", onError);
-		server.listen(0, "127.0.0.1", () => {
+		const bindHost = process.env.PI_WEB_CURATOR_BIND || "127.0.0.1";
+		server.listen(0, bindHost, () => {
 			server.off("error", onError);
 			const addr = server.address();
 			if (!addr || typeof addr === "string") {
 				reject(new Error("Curator server: invalid address"));
 				return;
 			}
-			const url = `http://localhost:${addr.port}/?session=${sessionToken}`;
+			const urlHost = process.env.PI_WEB_BROWSER_HOST
+				|| (bindHost !== "127.0.0.1" && bindHost !== "0.0.0.0" ? bindHost : "localhost");
+			const url = `http://${urlHost}:${addr.port}/?session=${sessionToken}`;
 
 			watchdog = setInterval(() => {
 				if (completed || !browserConnected) return;
